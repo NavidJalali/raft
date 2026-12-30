@@ -1,0 +1,513 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raft cluster</title>
+<style>
+  :root { color-scheme: dark; --bg:#202331; --card:#292d3e; --text:#d0d5ea; --dim:#959dcb; --line:#3c435e; --green:#c3e88d; --yellow:#ffcb6b; --orange:#f78c6c; --red:#f07178; --blue:#82aaff; --cyan:#89ddff; --purple:#c792ea; --accent:var(--purple); --on-accent:#202331; --good:var(--green); --warn:var(--yellow); --bad:var(--red); }
+  .n1 { --node: var(--cyan); } .n2 { --node: var(--purple); } .n3 { --node: var(--orange); }
+  .node { color: var(--node); }
+  .number { color: var(--orange); } .string { color: var(--green); } .field { color: var(--purple); } .type { color: var(--yellow); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0 auto; max-width: 1200px; padding: 20px; background: var(--bg); color: var(--text); font: 14px/1.5 system-ui, sans-serif; }
+  header, .bar-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  header { margin-bottom: 16px; }
+  h1 { font-size: 20px; margin: 0; flex: 1; }
+  h1 .term { color: var(--yellow); } h1 .count { color: var(--green); }
+  h2 { font-size: 15px; margin: 0; }
+  main { display: grid; gap: 16px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
+  .split { display: grid; gap: 16px; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .split.even { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
+  @media (max-width: 800px) { .split, .split.even { grid-template-columns: minmax(0, 1fr); } }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px; min-width: 0; }
+  .card.member h2 { color: var(--node); }
+  .card.leader { border-color: var(--node); }
+  .title { display: flex; justify-content: space-between; font-weight: 600; }
+  .numbers { display: grid; grid-template-columns: repeat(3, 1fr); margin: 12px 0 6px; }
+  .numbers b { display: block; font-size: 20px; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .numbers span, .detail, .dim { color: var(--dim); }
+  .stale .numbers, .stale .detail { opacity: .55; }
+  .numbers .committed { color: var(--green); } .numbers .last { color: var(--blue); } .numbers .behind { color: var(--orange); } .numbers .level { color: var(--dim); }
+  .note { min-height: 21px; margin: 2px 0 10px; overflow-wrap: anywhere; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); }
+  button, input, select { font: inherit; color: inherit; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 5px 11px; min-width: 0; }
+  button { cursor: pointer; } button:hover:not(:disabled) { border-color: var(--accent); } button:disabled { opacity: .5; cursor: default; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+  button.danger { color: var(--bad); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=number] { width: 84px; }
+  .tabs { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .tabs label { cursor: pointer; padding: 5px 11px; } .tabs label + label { border-left: 1px solid var(--line); }
+  .tabs input { position: absolute; opacity: 0; pointer-events: none; }
+  .tabs label:has(:checked) { background: var(--tab, var(--accent)); color: var(--on-accent); font-weight: 600; }
+  .put { --tab: var(--green); } .get { --tab: var(--blue); } .delete { --tab: var(--red); } .tabs .node { --tab: var(--node); }
+  code b { color: var(--tab); }
+  .tabs label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: -3px; }
+  .grow { flex: 1 1 110px; }
+  form { margin-top: 12px; }
+  details { margin-top: 10px; } summary { cursor: pointer; color: var(--dim); }
+  .empty { color: var(--dim); padding: 6px 0; }
+  ul { list-style: none; margin: 12px 0 0; padding: 0; height: 230px; overflow: auto; }
+  li { padding: 5px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+  time { color: var(--dim); font-variant-numeric: tabular-nums; }
+  #events li { display: grid; grid-template-columns: 66px 1fr; gap: 8px; }
+  #results li { display: grid; grid-template-columns: 66px minmax(90px, 1fr) minmax(0, 2fr) 60px; gap: 8px; }
+  #results .took { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: separate; border-spacing: 6px; margin: 8px 0; table-layout: fixed; }
+  th { font-weight: 600; text-align: left; } td { text-align: center; color: var(--dim); }
+  td button { width: 100%; height: 48px; padding: 2px 6px; line-height: 1.3; overflow: hidden; }
+  td button[aria-pressed=true] { border-color: var(--accent); }
+  input[type=number].short { width: 72px; }
+  #messages { height: 400px; }
+  #messages li { display: grid; grid-template-columns: 66px 100px 118px minmax(0, 1fr) 128px; gap: 8px; }
+  #messages li > :last-child { text-align: right; }
+  @media (max-width: 600px) { #messages li { grid-template-columns: 66px 1fr 1fr; } }
+  code, #log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  #log { height: 340px; overflow: auto; margin-top: 12px; border-top: 1px solid var(--line); line-height: 1.7; }
+  .line { display: grid; grid-template-columns: 106px 58px 150px max-content; width: max-content; min-width: 100%; }
+  .line > * { white-space: pre; padding-right: 12px; }
+  .line > :nth-child(-n+2) { position: sticky; background: var(--card); }
+  .line > :nth-child(1) { left: 0; padding-left: 6px; border-left: 2px solid transparent; }
+  .line > :nth-child(2) { left: 106px; color: var(--blue); }
+  .line > :nth-child(3) { color: var(--dim); overflow: hidden; text-overflow: ellipsis; }
+  .line:hover > * { background: var(--bg); }
+  .WARN > :nth-child(1) { border-color: var(--yellow); } .ERROR > :nth-child(1) { border-color: var(--red); }
+  .WARN > :nth-child(2) { color: var(--yellow); } .ERROR > :nth-child(2) { color: var(--red); }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="headline" aria-live="polite">Connecting…</h1>
+  <button id="start-all">Start all</button>
+  <button id="kill-all" class="danger">Kill all</button>
+</header>
+<main>
+  <section class="grid" id="nodes" aria-label="Nodes"></section>
+  <div class="split">
+    <section class="card">
+      <h2>Requests</h2>
+      <form class="bar-row" id="request">
+        <span class="tabs" role="radiogroup" aria-label="Operation">
+          <label class="put"><input type="radio" name="operation" value="put" checked>PUT</label>
+          <label class="get"><input type="radio" name="operation" value="get">GET</label>
+          <label class="delete"><input type="radio" name="operation" value="delete">DELETE</label>
+        </span>
+        <input class="grow" id="key" aria-label="Key" placeholder="key" value="foo" required autocomplete="off">
+        <input class="grow" id="value" aria-label="Value" placeholder="value" value="bar" autocomplete="off">
+        <select id="target" aria-label="Send to"><option value="leader">to the leader</option><option value="all">to all nodes</option></select>
+        <button class="primary">Send</button>
+      </form>
+      <details>
+        <summary>More options</summary>
+        <div class="bar-row" style="margin-top:8px"><label><input type="checkbox" id="follow" checked> Follow redirects to the leader</label></div>
+        <form class="bar-row" id="burst">
+          <label>Write <input type="number" id="count" min="1" max="2000" value="100"></label>
+          <label>entries of <input type="number" id="bytes" min="0" max="1048576" value="200"> bytes</label>
+          <button>Write many</button>
+        </form>
+      </details>
+      <ul id="results" aria-live="polite"><li class="empty" style="display:block">Responses appear here.</li></ul>
+    </section>
+    <section class="card"><h2>Events</h2><ul id="events"></ul></section>
+  </div>
+  <div class="split even">
+    <section class="card">
+      <h2>Network</h2>
+      <table id="links" aria-label="Links between nodes"></table>
+      <form class="bar-row" id="rule">
+        <strong id="link-name"></strong>
+        <span class="tabs" role="radiogroup" aria-label="Link state">
+          <label><input type="radio" name="mode" value="healthy" checked>Healthy</label>
+          <label><input type="radio" name="mode" value="unreliable">Unreliable</label>
+          <label><input type="radio" name="mode" value="cut">Cut</label>
+          <label><input type="radio" name="mode" value="hang">Hang</label>
+        </span>
+        <span class="bar-row" id="faults">
+          <label>Delay <input class="short" type="number" id="delay_ms" min="0" max="60000" value="300"></label>
+          <label>± <input class="short" type="number" id="jitter_ms" min="0" max="60000" value="200"> ms</label>
+          <label>Drop <input class="short" type="number" id="drop_percent" min="0" max="100" value="10"> %</label>
+          <label>Duplicate <input class="short" type="number" id="duplicate_percent" min="0" max="100" value="0"> %</label>
+        </span>
+        <label><input type="checkbox" id="both" checked> both directions</label>
+        <button class="primary">Apply</button>
+      </form>
+      <div class="bar-row" style="margin-top:14px">
+        <button id="isolate">Isolate leader</button>
+        <button id="deafen" title="It can send, but hears nothing back">Deafen leader</button>
+        <button id="flaky" title="Every link: delay 100±80 ms, drop 15%, duplicate 5%">Flaky everywhere</button>
+        <button id="heal">Heal all</button>
+      </div>
+    </section>
+    <section class="card">
+      <div class="bar-row"><h2 style="flex:1">Messages</h2><label><input type="checkbox" id="heartbeats"> heartbeats</label></div>
+      <ul id="messages"></ul>
+    </section>
+  </div>
+  <section class="card">
+    <div class="bar-row">
+      <h2>Log</h2>
+      <span class="tabs" role="radiogroup" aria-label="Node" id="log-nodes"></span>
+      <select id="level" aria-label="Level"><option value="all">all levels</option><option value="problems">warnings and errors</option></select>
+      <label><input type="checkbox" id="traffic"> Raft messages</label>
+      <input class="grow" id="search" type="search" aria-label="Filter the log" placeholder="filter">
+      <button id="latest" hidden>Jump to latest</button>
+    </div>
+    <div id="log" tabindex="0" role="log" aria-live="off" aria-label="Node log"></div>
+    <div id="log-count" class="dim"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const el = (tag, text = '', cls = '') => { const e = document.createElement(tag); e.textContent = text; e.className = cls; return e; };
+const clock = ms => new Date(ms).toLocaleTimeString([], { hour12: false });
+const size = b => b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KiB` : `${(b / 1048576).toFixed(1)} MiB`;
+const picked = name => document.querySelector(`input[name=${name}]:checked`)?.value;
+const cards = {};
+const TOKENS = /"(?:[^"\\]|\\.)*"|\b[Nn]ode [123]\b|\b[a-z_]+(?=: )|\b[A-Z][A-Za-z]+(?= [{}]|[(,])|\b\d+\b/g;
+function kindOf(token) {
+  if (token[0] === '"') return 'string';
+  if (/^node \d$/i.test(token)) return `node n${token.at(-1)}`;
+  if (/^\d/.test(token)) return 'number';
+  return /^[a-z]/.test(token) ? 'field' : 'type';
+}
+function paint(text, only) {
+  const parts = document.createDocumentFragment();
+  let end = 0;
+  for (const match of text.matchAll(TOKENS)) {
+    const kind = kindOf(match[0]);
+    if (only && !kind.startsWith(only)) continue;
+    parts.append(text.slice(end, match.index), el('span', match[0], kind));
+    end = match.index + match[0].length;
+  }
+  parts.append(text.slice(end));
+  return parts;
+}
+let cluster = null, links = [];
+
+async function getJson(path) {
+  const response = await fetch(path);
+  if (!response.ok) throw new Error(await response.text());
+  return response.json();
+}
+async function post(path, body) {
+  const response = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body ?? {}) });
+  if (!response.ok) throw new Error(await response.text());
+  return response.status === 204 ? null : response.json();
+}
+
+function addResult(what) {
+  const [verb, ...rest] = what.split(' '), code = el('code', '', verb.toLowerCase());
+  code.append(el('b', verb), ` ${rest.join(' ')}`);
+  const row = el('li'), outcome = el('span', 'waiting…', 'dim'), took = el('span', '', 'took');
+  row.append(el('time', clock(Date.now())), code, outcome, took);
+  $('results').querySelector('.empty')?.remove();
+  $('results').prepend(row);
+  while ($('results').children.length > 50) $('results').lastChild.remove();
+  return (text, cls, ms) => {
+    outcome.replaceChildren(paint(text, 'node')); outcome.className = cls;
+    took.textContent = ms == null ? '' : `${ms} ms`;
+  };
+}
+async function track(what, work) {
+  const finish = addResult(what);
+  try { finish(...await work()); } catch (error) { finish(error.message, 'bad'); }
+}
+const act = async path => {
+  try { await post(path); await refresh(); } catch (error) { addResult(path.split('/').slice(-2).join(' '))(error.message, 'bad'); }
+};
+
+function makeCard(id) {
+  const root = el('article', '', 'card'), title = el('div', '', 'title'), role = el('span');
+  title.append(el('h2', `Node ${id}`), role);
+  const numbers = el('div', '', 'numbers');
+  const detail = el('div', '', 'detail'), note = el('div', '', 'note'), row = el('div', '', 'bar-row');
+  const button = (label, action, cls, question) => {
+    const b = el('button', label, cls);
+    b.onclick = () => { if (!question || confirm(question)) act(`/api/nodes/${id}/${action}`); };
+    row.append(b);
+    return b;
+  };
+  const card = { root, role, numbers, detail, note,
+    start: button('Start', 'start'), pause: button('Pause', 'pause'), resume: button('Resume', 'resume'), network: el('button'), kill: button('Kill', 'kill', 'danger'),
+    wipeLog: button('Wipe log', 'wipe-log', 'danger', `Delete the log of node ${id}? It keeps its vote and refetches from the leader.`),
+    wipeAll: button('Wipe everything', 'wipe-everything', 'danger', `Delete all data of node ${id}? It forgets its vote and could vote twice in a term, which Raft does not allow.`) };
+  card.network.onclick = () => setLinks(linksOf(id), isIsolated(id) ? HEALTHY : CUT);
+  row.insertBefore(card.network, card.kill);
+  root.append(title, numbers, detail, note, row);
+  $('nodes').append(root);
+  const option = el('option', `to node ${id}`); option.value = id;
+  $('target').append(option);
+  const tab = el('label', '', `node n${id}`), radio = el('input');
+  Object.assign(radio, { type: 'radio', name: 'log-node', value: id, checked: id === 1 });
+  radio.onchange = () => { clearLog(); refreshLog(); };
+  tab.append(radio, `Node ${id}`);
+  $('log-nodes').append(tab);
+  return card;
+}
+
+function roleOf(node) {
+  if (node.process === 'stopped') return ['DOWN', 'bad'];
+  if (node.process === 'paused') return ['PAUSED', 'warn'];
+  if (!node.status) return ['STARTING', 'dim'];
+  if (!node.fresh) return ['NOT ANSWERING', 'warn'];
+  if (node.status.halted) return ['HALTED', 'bad'];
+  if (node.stale_leader) return ['STALE LEADER', 'warn'];
+  return [node.status.role === 'PreCandidate' ? 'SEEKING LEADER' : node.status.role.toUpperCase(), { Leader: 'good', Candidate: 'warn', PreCandidate: 'warn', Follower: 'dim' }[node.status.role]];
+}
+function noteOf(node) {
+  if (node.exit) return [`Exited: ${node.exit}`, 'bad'];
+  if (!node.fresh) return [node.seen_ms_ago == null ? '' : `Last seen ${Math.round(node.seen_ms_ago / 1000)} s ago`, 'dim'];
+  if (isIsolated(node.id)) return ['Disconnected from the other nodes', 'warn'];
+  const waiting = node.status.last_log_index - node.status.commit_index;
+  return waiting > 0 ? [`${waiting} ${waiting === 1 ? 'entry' : 'entries'} on disk, not known to be committed`, 'warn'] : ['', ''];
+}
+
+function drawNode(node) {
+  const card = cards[node.id] ??= makeCard(node.id), s = node.status;
+  [card.role.textContent, card.role.className] = roleOf(node);
+  [card.note.textContent, card.note.className] = noteOf(node);
+  card.note.classList.add('note');
+  card.root.className = `card member n${node.id}${cluster.leader === node.id ? ' leader' : ''}${node.fresh ? '' : ' stale'}`;
+  const number = (label, value, cls) => { const cell = el('div'); cell.append(el('b', String(value ?? '–'), cls), el('span', label)); return cell; };
+  card.numbers.replaceChildren(number('committed', s?.commit_index, 'committed'), number('last in log', s?.last_log_index, 'last'), number('behind leader', node.lag, node.lag ? 'behind' : 'level'));
+  card.detail.textContent = `Term ${s?.term ?? '–'} · voted for ${s?.voted_for ?? '–'} · applied ${s?.applied_index ?? '–'} · ${node.disk.segments} ${node.disk.segments === 1 ? 'segment' : 'segments'}, ${size(node.disk.bytes)}`;
+  const stopped = node.process === 'stopped';
+  card.start.hidden = card.wipeLog.hidden = card.wipeAll.hidden = !stopped;
+  card.kill.hidden = card.network.hidden = stopped;
+  card.network.textContent = isIsolated(node.id) ? 'Reconnect' : 'Disconnect';
+  card.pause.hidden = node.process !== 'running';
+  card.resume.hidden = node.process !== 'paused';
+}
+
+const HEALTHY = { cut: false, hang: false, drop_percent: 0, duplicate_percent: 0, delay_ms: 0, jitter_ms: 0 };
+const CUT = { ...HEALTHY, cut: true };
+const linksOf = id => links.filter(link => link.from === id || link.to === id);
+const isIsolated = id => links.length > 0 && linksOf(id).every(link => link.rule.cut);
+let selected = { from: 1, to: 2 };
+
+async function setLinks(which, rule) {
+  try {
+    await post('/api/network', which.map(({ from, to }) => ({ from, to, rule })));
+    await refreshNetwork(); select(selected.from, selected.to); await refresh();
+  } catch (error) { addResult('NETWORK change')(error.message, 'bad'); }
+}
+function summary(rule) {
+  if (rule.hang) return ['hangs', 'bad'];
+  if (rule.cut) return ['cut', 'bad'];
+  const parts = [];
+  if (rule.delay_ms || rule.jitter_ms) parts.push(`${rule.delay_ms}±${rule.jitter_ms} ms`);
+  if (rule.drop_percent) parts.push(`drop ${rule.drop_percent}%`);
+  if (rule.duplicate_percent) parts.push(`dup ${rule.duplicate_percent}%`);
+  return parts.length ? [parts.join(', '), 'warn'] : ['ok', 'dim'];
+}
+const nodeName = id => el('span', `node ${id}`, `node n${id}`);
+function makeLinks() {
+  const ids = [...new Set(links.map(link => link.from))];
+  const head = el('tr');
+  head.append(el('th'), ...ids.map(id => { const cell = el('th', 'to '); cell.append(nodeName(id)); return cell; }));
+  $('links').append(head, ...ids.map(from => {
+    const row = el('tr'), name = el('th', 'from ');
+    name.append(nodeName(from));
+    row.append(name, ...ids.map(to => {
+      const cell = el('td', from === to ? '·' : '');
+      if (from !== to) {
+        const button = el('button');
+        button.id = `link-${from}-${to}`;
+        button.setAttribute('aria-label', `Link from node ${from} to node ${to}`);
+        button.onclick = () => select(from, to);
+        cell.append(button);
+      }
+      return cell;
+    }));
+    return row;
+  }));
+}
+function drawLinks() {
+  for (const { from, to, rule } of links) {
+    const button = $(`link-${from}-${to}`);
+    [button.textContent, button.className] = summary(rule);
+    button.setAttribute('aria-pressed', from === selected.from && to === selected.to);
+  }
+}
+function select(from, to) {
+  selected = { from, to };
+  const rule = links.find(link => link.from === from && link.to === to).rule;
+  $('link-name').replaceChildren(nodeName(from), ' → ', nodeName(to));
+  const faults = ['delay_ms', 'jitter_ms', 'drop_percent', 'duplicate_percent'];
+  const unreliable = faults.some(name => rule[name]);
+  document.querySelector(`input[name=mode][value=${rule.hang ? 'hang' : rule.cut ? 'cut' : unreliable ? 'unreliable' : 'healthy'}]`).checked = true;
+  if (unreliable) for (const name of faults) $(name).value = rule[name];
+  fitRule(); drawLinks();
+}
+function fitRule() { $('faults').hidden = picked('mode') !== 'unreliable'; }
+document.querySelectorAll('input[name=mode]').forEach(radio => { radio.onchange = fitRule; });
+$('rule').onsubmit = event => {
+  event.preventDefault();
+  const mode = picked('mode'), { from, to } = selected;
+  const rule = { ...HEALTHY, cut: mode === 'cut', hang: mode === 'hang' };
+  if (mode === 'unreliable') for (const name of ['delay_ms', 'jitter_ms', 'drop_percent', 'duplicate_percent']) rule[name] = +$(name).value;
+  setLinks($('both').checked ? [{ from, to }, { from: to, to: from }] : [{ from, to }], rule);
+};
+function withLeader(change) {
+  if (cluster?.leader) change(cluster.leader);
+  else addResult('NETWORK preset')('there is no leader right now', 'bad');
+}
+$('isolate').onclick = () => withLeader(id => setLinks(linksOf(id), CUT));
+$('deafen').onclick = () => withLeader(id => setLinks(links.filter(link => link.to === id), CUT));
+$('flaky').onclick = () => setLinks(links, { ...HEALTHY, delay_ms: 100, jitter_ms: 80, drop_percent: 15, duplicate_percent: 5 });
+$('heal').onclick = () => setLinks(links, HEALTHY);
+
+const FATES = { sending: ['sending', 'dim'], waiting: ['waiting', 'warn'], held: ['held', 'bad'], delivered: ['delivered', 'dim'], failed: ['failed', 'bad'], dropped: ['dropped', 'bad'], cut: ['cut', 'bad'] };
+function drawMessages(messages) {
+  const shown = messages.filter(message => $('heartbeats').checked || !message.heartbeat).slice(0, 100);
+  $('messages').replaceChildren(...shown.map(message => {
+    const row = el('li'), route = el('span');
+    route.append(nodeName(message.from), ' → ', el('span', message.to, `node n${message.to}`));
+    let [fate, cls] = FATES[message.fate];
+    if (message.delay_ms) fate += ` ${message.delay_ms} ms`;
+    if (message.copies > 1) fate += ` ×${message.copies}`;
+    row.append(el('time', clock(message.at_ms)), route, el('span', message.kind, 'type'), el('span', `term ${message.term}, ${message.detail}`), el('span', fate, message.delay_ms && message.fate === 'delivered' ? 'warn' : cls));
+    return row;
+  }));
+}
+async function refreshNetwork() {
+  const network = await getJson('/api/network');
+  const first = !links.length;
+  links = network.links;
+  if (first) { makeLinks(); select(selected.from, selected.to); }
+  drawLinks(); drawMessages(network.messages);
+}
+
+async function refresh() {
+  cluster = await getJson('/api/cluster');
+  $('headline').replaceChildren(...cluster.leader
+    ? ['Term ', el('span', cluster.term, 'term'), ' · Leader: ', el('span', `node ${cluster.leader}`, `node n${cluster.leader}`), ' · Committed ', el('span', cluster.commit_index, 'count')]
+    : [el('span', 'No leader', 'warn')]);
+  cluster.nodes.forEach(drawNode);
+  $('events').replaceChildren(...cluster.events.map(event => { const row = el('li'); const text = el('span'); text.append(paint(event.text, 'node')); row.append(el('time', clock(event.at_ms)), text); return row; }));
+}
+
+const log = { last: null };
+function clearLog() { log.last = null; $('log').replaceChildren(); }
+function makeLine(raw) {
+  const parts = raw.match(/^(\S+T\S+Z)\s+(\w+)\s+([\w:]+): (.*)$/);
+  const [time, level, source, message] = parts
+    ? [new Date(parts[1]).toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit', fractionalSecondDigits: 3 }), parts[2], parts[3].replace(/^clusterfuck::/, ''), parts[4]]
+    : ['', '', '', raw];
+  const line = el('div', '', `line ${level}`);
+  const readable = message
+    .replace(/(\w+: )(?:NodeId|Term|LogIndex)\((\d+)\)/g, '$1$2')
+    .replace(/\b(?:node )?NodeId\((\d+)\)/gi, 'node $1').replace(/\bTerm\((\d+)\)/g, 'term $1').replace(/\bLogIndex\((\d+)\)/g, '$1');
+  const body = el('span');
+  body.append(paint(readable));
+  line.append(el('time', time), el('span', level), el('span', source), body);
+  line.children[2].title = source;
+  line.dataset.traffic = message.startsWith('Received message') ? '1' : '';
+  return line;
+}
+function filterLog() {
+  const problems = $('level').value === 'problems', traffic = $('traffic').checked, search = $('search').value.toLowerCase();
+  let shown = 0;
+  for (const line of $('log').children) {
+    const problem = line.classList.contains('WARN') || line.classList.contains('ERROR');
+    line.hidden = (problems && !problem) || (!traffic && !!line.dataset.traffic) || !line.textContent.toLowerCase().includes(search);
+    shown += !line.hidden;
+  }
+  const total = $('log').children.length;
+  $('log-count').textContent = shown === total ? `${total} lines` : `${shown} of ${total} lines shown`;
+}
+const atEnd = () => { const box = $('log'); return box.scrollTop + box.clientHeight >= box.scrollHeight - 24; };
+const toEnd = () => { $('log').scrollTop = $('log').scrollHeight; $('latest').hidden = true; };
+async function refreshLog() {
+  const node = picked('log-node');
+  if (!node) return;
+  const lines = await getJson(`/api/nodes/${node}/log`);
+  if (node !== picked('log-node')) return;
+  const following = atEnd(), known = log.last === null ? -1 : lines.lastIndexOf(log.last);
+  if (known === -1) $('log').replaceChildren();
+  const fresh = lines.slice(known + 1);
+  if (!fresh.length) return;
+  $('log').append(...fresh.map(makeLine));
+  while ($('log').children.length > 1000) $('log').firstChild.remove();
+  log.last = lines.at(-1);
+  filterLog();
+  if (following) toEnd();
+}
+$('log').onscroll = () => { $('latest').hidden = atEnd(); };
+$('latest').onclick = toEnd;
+for (const id of ['level', 'traffic', 'search']) $(id).oninput = () => { filterLog(); toEnd(); };
+
+function describe(request, answer) {
+  if (answer.verdict === 'ok') return request.operation === 'get' ? [JSON.stringify(answer.body), 'good'] : ['committed', 'good'];
+  if (answer.status === 404) return ['not found', 'dim'];
+  if (answer.verdict === 'redirect') return [`redirected to node ${answer.redirect_to}`, 'warn'];
+  if (answer.verdict === 'unknown') return [`outcome unknown, it may still commit (${answer.body})`, 'warn'];
+  if (answer.verdict === 'unreachable') return ['no answer', 'bad'];
+  return [answer.body || `failed with ${answer.status}`, 'bad'];
+}
+async function deliver(request) {
+  let path = `node ${request.node}`, ms = 0;
+  for (let hop = 0; ; hop++) {
+    const answer = await post('/api/request', request);
+    ms += answer.elapsed_ms;
+    if (answer.redirect_to && $('follow').checked && hop < 3) {
+      request = { ...request, node: answer.redirect_to };
+      path += ` → node ${request.node}`;
+      continue;
+    }
+    const [text, cls] = describe(request, answer);
+    return { path, text, cls, ms };
+  }
+}
+function targetNode() {
+  if (!['leader', 'all'].includes($('target').value)) return +$('target').value;
+  if (!cluster?.leader) throw new Error('there is no leader right now, pick a node');
+  return cluster.leader;
+}
+$('request').onsubmit = event => {
+  event.preventDefault();
+  const operation = picked('operation'), key = $('key').value, value = $('value').value;
+  const what = `${operation.toUpperCase()} ${key}${operation === 'put' ? ` = ${value}` : ''}`;
+  track(what, async () => {
+    if ($('target').value === 'all') {
+      const ids = Object.keys(cards).map(Number);
+      const answers = await Promise.all(ids.map(node => deliver({ node, operation, key, value })));
+      const same = new Set(answers.map(answer => answer.text)).size === 1;
+      return [answers.map((answer, i) => `node ${ids[i]}: ${answer.text}`).join(' · '), same ? answers[0].cls : 'warn', Math.max(...answers.map(answer => answer.ms))];
+    }
+    const { path, text, cls, ms } = await deliver({ node: targetNode(), operation, key, value });
+    return [`${path}: ${text}`, cls, ms];
+  });
+};
+$('burst').onsubmit = event => {
+  event.preventDefault();
+  const button = event.submitter, count = +$('count').value;
+  button.disabled = true;
+  track(`PUT × ${count}`, async () => {
+    const node = targetNode();
+    const r = await post('/api/burst', { node, count, value_bytes: +$('bytes').value });
+    const problems = r.failed + r.unknown;
+    return [`node ${node}: ${r.ok} committed${problems ? `, ${r.failed} failed, ${r.unknown} unknown` : ''}`, problems ? 'warn' : 'good', r.elapsed_ms];
+  }).finally(() => { button.disabled = false; });
+};
+function fitForm() {
+  const operation = picked('operation'), all = $('target').querySelector('[value=all]');
+  $('value').hidden = operation !== 'put';
+  all.disabled = all.hidden = operation !== 'get';
+  if (operation !== 'get' && $('target').value === 'all') $('target').value = 'leader';
+}
+document.querySelectorAll('input[name=operation]').forEach(radio => { radio.onchange = fitForm; });
+fitForm();
+$('start-all').onclick = () => act('/api/all/start');
+$('kill-all').onclick = () => act('/api/all/kill');
+
+(async function loop() {
+  try { await refreshNetwork(); await refresh(); await refreshLog(); } catch { $('headline').textContent = 'The dashboard is not running'; }
+  setTimeout(loop, 500);
+})();
+</script>
+</body>
+</html>

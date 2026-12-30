@@ -16,6 +16,15 @@ impl TimeWindow {
       max_duration,
     }
   }
+
+  pub fn min(&self) -> std::time::Duration {
+    self.min_duration
+  }
+
+  pub fn max(&self) -> std::time::Duration {
+    self.max_duration
+  }
+
   pub fn choose(&self) -> std::time::Duration {
     let mut rnd = rand::rng();
     let range = self.min_duration..=self.max_duration;
