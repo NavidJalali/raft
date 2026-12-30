@@ -1,4 +1,4 @@
-use crate::node_id::NodeId;
+use crate::types::node_id::NodeId;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RemoteNodeRef {

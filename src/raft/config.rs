@@ -1,4 +1,4 @@
-use crate::time_window::TimeWindow;
+use crate::util::time_window::TimeWindow;
 
 #[derive(Debug, Copy, Clone)]
 pub struct Config {

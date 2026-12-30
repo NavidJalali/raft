@@ -2,15 +2,30 @@
 name = "clusterfuck"
 version = "0.1.0"
 edition = "2024"
+default-run = "clusterfuck"
+
+[lib]
+name = "clusterfuck"
+path = "src/lib.rs"
+
+[[bin]]
+name = "clusterfuck"
+path = "src/main.rs"
 
 [dependencies]
 async-trait = "0.1.89"
 axum = "0.8.9"
+crc32fast = "1.5.0"
+libc = "0.2.189"
 rand = "0.10.1"
 reqwest = { version = "0.13.4", features = ["json"] }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.150"
+thiserror = "2"
 tokio = { version = "1.52.3", features = ["full"] }
 tower-http = {version = "0.5.2",  features = ["trace"]}
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
+
+[dev-dependencies]
+tempfile = "3.27.0"

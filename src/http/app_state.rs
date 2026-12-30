@@ -1,22 +1,24 @@
 use crate::{
-  cluster::Cluster,
-  kv_app::{KVApp, Store},
-  local_node_ref::LocalNodeRef,
-  static_cluster::StaticCluster,
+  app::{
+    kv::{KVApp, Store},
+    state_machine::StateMachine,
+  },
+  raft::local_node_ref::LocalNodeRef,
+  transport::{Transport, http::HttpTransport},
 };
 
 pub trait AppState<A: Clone + Eq>: Clone + Send + Sync + 'static {
-  type ClusterType: Cluster<A> + Send + Sync;
-  type App: Store + Clone + Send + Sync + 'static;
+  type TransportType: Transport<A> + Send + Sync;
+  type App: Store + StateMachine + Clone + Send + Sync + 'static;
 
-  fn cluster(&self) -> Self::ClusterType;
+  fn transport(&self) -> Self::TransportType;
   fn local_node(&self) -> LocalNodeRef<A>;
   fn app(&self) -> Self::App;
 }
 
 #[derive(Clone)]
 pub struct LiveState<A: Clone + Eq> {
-  pub cluster: StaticCluster<A>,
+  pub transport: HttpTransport<A>,
   pub local_node: LocalNodeRef<A>,
   pub app: KVApp,
 }
@@ -24,11 +26,11 @@ pub struct LiveState<A: Clone + Eq> {
 impl<A: Clone + Eq + Send + Sync + 'static + std::fmt::Debug> AppState<A>
   for LiveState<A>
 {
-  type ClusterType = StaticCluster<A>;
+  type TransportType = HttpTransport<A>;
   type App = KVApp;
 
-  fn cluster(&self) -> StaticCluster<A> {
-    self.cluster.clone()
+  fn transport(&self) -> HttpTransport<A> {
+    self.transport.clone()
   }
 
   fn local_node(&self) -> LocalNodeRef<A> {
